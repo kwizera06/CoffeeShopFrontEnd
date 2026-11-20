@@ -29,9 +29,18 @@ export default function Login() {
     const activePassword = form.password?.value || password
 
     try {
+      console.log('[LOGIN] Sending login request for:', activeEmail)
       const res = await api('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: activeEmail, password: activePassword }),
+      })
+      console.log('[LOGIN] API response received:', {
+        role: res.role,
+        tenantId: res.tenantId,
+        name: res.name,
+        email: res.email,
+        isOwner: res.isOwner,
+        hasToken: !!res.token,
       })
       setSession({
         token: res.token,
@@ -41,8 +50,10 @@ export default function Login() {
         email: res.email,
         isOwner: res.isOwner,
       })
-      const landingRole = res.isOwner || res.role === 'SHOP_ADMIN' ? 'SHOP_ADMIN' : res.role === 'MANAGER' ? 'MANAGER' : res.role === 'AUDITOR' ? 'AUDITOR' : res.role
-      navigateByRole(nav, landingRole)
+      console.log('[LOGIN] Session stored. Navigating for role:', res.role)
+      // Navigate based on actual role returned by backend
+      navigateByRole(nav, res.role)
+
     } catch (err) {
       setError(err.message || 'Login failed')
     } finally {
@@ -76,7 +87,7 @@ export default function Login() {
         isOwner: me.isOwner,
       })
       const landingRole = me.isOwner || me.role === 'SHOP_ADMIN' ? 'SHOP_ADMIN' : me.role === 'MANAGER' ? 'MANAGER' : me.role === 'AUDITOR' ? 'AUDITOR' : me.role
-      navigateByRole(nav, landingRole)
+
     } catch (err) {
       setError(err.message || 'Supabase sign-in failed')
     } finally {
@@ -199,19 +210,30 @@ export default function Login() {
 }
 
 function navigateByRole(nav, role) {
+  console.log('[navigateByRole] Called with role:', JSON.stringify(role))
   if (role === 'PLATFORM_ADMIN') {
+    console.log('[navigateByRole] → PLATFORM_ADMIN → navigating to /admin')
     nav('/admin', { replace: true })
-  } else if (role === 'SHOP_ADMIN' || role === 'MANAGER') {
+  } else if (role === 'SHOP_ADMIN') {
+    console.log('[navigateByRole] → SHOP_ADMIN → /app/admin/overview')
+    nav('/app/admin/overview', { replace: true })
+  } else if (role === 'MANAGER') {
+    console.log('[navigateByRole] → MANAGER → /app/admin/overview')
     nav('/app/admin/overview', { replace: true })
   } else if (role === 'AUDITOR') {
+    console.log('[navigateByRole] → AUDITOR → /app/auditor')
     nav('/app/auditor', { replace: true })
   } else if (role === 'WAITER') {
+    console.log('[navigateByRole] → WAITER → /app/pos/new-order')
     nav('/app/pos/new-order', { replace: true })
   } else if (role === 'CHEF') {
+    console.log('[navigateByRole] → CHEF → /app/chef')
     nav('/app/chef', { replace: true })
   } else if (role === 'STOREKEEPER') {
+    console.log('[navigateByRole] → STOREKEEPER → /app/storekeeper')
     nav('/app/storekeeper', { replace: true })
   } else {
+    console.warn('[navigateByRole] → UNKNOWN role:', JSON.stringify(role), '→ fallback /app/pos/new-order')
     nav('/app/pos/new-order', { replace: true })
   }
 }

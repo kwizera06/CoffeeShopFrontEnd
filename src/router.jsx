@@ -9,6 +9,7 @@ import NotFound from './components/NotFound.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import PosLayout from './components/PosLayout.jsx'
 import ShopLayout from './shop/ShopLayout.jsx'
+import AdminHome from './pages/admin/AdminHome.jsx'
 import { ShopProvider } from './shop/ShopContext'
 import Supplies from './pages/shop/Supplies.jsx'
 import Orders from './pages/shop/Orders.jsx'
@@ -55,10 +56,43 @@ function LoadingFallback() {
  */
 function AppIndex() {
   const { role } = getSession()
+  if (role === 'PLATFORM_ADMIN') return <Navigate to="/admin" replace />
   if (role === 'SHOP_ADMIN' || role === 'MANAGER') return <Navigate to="/app/admin/overview" replace />
   if (role === 'AUDITOR') return <Navigate to="/app/auditor" replace />
   if (role === 'STOREKEEPER') return <Navigate to="/app/storekeeper" replace />
   if (role === 'CHEF') return <Navigate to="/app/chef" replace />
+  return <Navigate to="/app/pos/new-order" replace />
+}
+
+/**
+ * AdminRouteHandler
+ * Dynamically routes /admin based on the logged-in role:
+ * - PLATFORM_ADMIN: shows Platform Admin Dashboard (AdminHome)
+ * - SHOP_ADMIN or MANAGER: redirects to Shop Admin Dashboard (/app/admin/overview)
+ * - AUDITOR: redirects to /app/auditor
+ * - Other shop staff: redirects to POS (/app/pos/new-order)
+ * - Not logged in: redirects to /login
+ */
+function AdminRouteHandler() {
+  const session = getSession()
+  if (!session?.token) {
+    return <Navigate to="/login" replace />
+  }
+  if (session.role === 'PLATFORM_ADMIN') {
+    return <AdminHome />
+  }
+  if (session.role === 'SHOP_ADMIN' || session.role === 'MANAGER') {
+    return <Navigate to="/app/admin/overview" replace />
+  }
+  if (session.role === 'AUDITOR') {
+    return <Navigate to="/app/auditor" replace />
+  }
+  if (session.role === 'STOREKEEPER') {
+    return <Navigate to="/app/storekeeper" replace />
+  }
+  if (session.role === 'CHEF') {
+    return <Navigate to="/app/chef" replace />
+  }
   return <Navigate to="/app/pos/new-order" replace />
 }
 
@@ -79,6 +113,7 @@ function AdminLayoutWithProvider() {
  * 
  * IMPORTANT: Structure is:
  * - /login
+ * - /admin (Platform admin or redirects shop admin/manager to /app/admin/overview)
  * - /app/admin/* (Protected, uses AdminLayout as parent with ShopProvider)
  * - /app/cashier, /app/chef, etc. (Regular routes with ShopLayout)
  * 
@@ -92,6 +127,13 @@ export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
+  },
+
+  // ===== ADMIN ROUTE (/admin) =====
+  {
+    path: '/admin',
+    element: <AdminRouteHandler />,
+    errorElement: <ErrorBoundary />,
   },
   
   // ===== ADMIN ROUTES (Wrapped with ShopProvider for useShopContext support) =====

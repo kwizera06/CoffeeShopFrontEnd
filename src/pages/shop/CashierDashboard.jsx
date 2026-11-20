@@ -1097,7 +1097,7 @@ export default function CashierDashboard({ initialTab = null }) {
   }
 
   // History states (closed shifts only)
-  const [historyDate, setHistoryDate] = useState(() => getKigaliToday())
+  const [historyDate, setHistoryDate] = useState('')
   const [closedShifts, setClosedShifts] = useState([])
   const [selectedShiftId, setSelectedShiftId] = useState('')
   const [historyData, setHistoryData] = useState([])
@@ -1151,9 +1151,10 @@ export default function CashierDashboard({ initialTab = null }) {
     } catch(e) { /* ignore */ }
   }, [])
 
-  const loadClosedShifts = useCallback(async (date) => {
+  const loadClosedShifts = useCallback(async (dateFilter) => {
     try {
-      const shifts = await api(`/api/shop/shifts/closed?date=${date}`)
+      const url = dateFilter ? `/api/shop/shifts/closed?date=${dateFilter}` : '/api/shop/shifts/closed?limit=50'
+      const shifts = await api(url)
       setClosedShifts(shifts)
       if (shifts.length > 0) {
         setSelectedShiftId(prev => (prev && shifts.some(s => s.id === prev) ? prev : shifts[0].id))
@@ -1166,6 +1167,10 @@ export default function CashierDashboard({ initialTab = null }) {
       console.error('Failed to load closed shifts:', e)
     }
   }, [])
+
+  const selectedShift = useMemo(() => {
+    return closedShifts.find(s => s.id === selectedShiftId) || null
+  }, [closedShifts, selectedShiftId])
 
   const isHistoryToday = historyDate === getKigaliToday()
 
@@ -1798,6 +1803,24 @@ export default function CashierDashboard({ initialTab = null }) {
         method: 'POST',
         body: JSON.stringify(payload)
       })
+
+      try {
+        const receiptOrder = {
+          ...o,
+          ...(paid || {}),
+          total: o.total ?? o.lines?.reduce((s, l) => s + Number(l.quantity) * Number(l.price || 0), 0),
+          lines: (o.lines || []).map(l => ({ ...l, itemName: l.itemName || l.name }))
+        };
+        printReceipt({
+          shopName,
+          order: receiptOrder,
+          paymentMethod: printPayMethod,
+          momoName: context?.momoName,
+          momoNumber: context?.momoNumber
+        });
+      } catch (printErr) {
+        console.warn('Auto print receipt error:', printErr);
+      }
 
       await loadBilling()
       await loadMenu()
@@ -2789,44 +2812,127 @@ export default function CashierDashboard({ initialTab = null }) {
         {tab === 'history' && (
           <div style={{ flex: 1, padding: 24, overflowY: 'auto' }}>
             <div style={{ background: '#FFFFFF', padding: 24, borderRadius: 16, border: '1px solid var(--pos-border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
                 <div>
                   <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Sales History</h2>
-                  <p style={{ margin: '4px 0 0', color: '#6B7280', fontSize: 14 }}>Pick a date, then view sales from closed shifts on that day.</p>
+                  <p style={{ margin: '4px 0 0', color: '#6B7280', fontSize: 14 }}>
+                    View sales from closed shifts. Select a shift to see its sales breakdown.
+                  </p>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-                  <label style={{ fontWeight: 600, color: '#374151' }}>
-                    <HiOutlineCalendar style={{ verticalAlign: 'text-bottom', fontSize: 18 }} /> Date:
-                  </label>
-                  <input
-                    type="date"
-                    value={historyDate}
-                    max={getKigaliToday()}
-                    onChange={e => setHistoryDate(e.target.value)}
-                    style={{ padding: '8px 12px', border: '1px solid var(--pos-border)', borderRadius: 8, outline: 'none', background: '#F9FAFB', fontWeight: 600 }}
-                  />
                   {closedShifts.length > 0 && (
-                    <>
-                      <label style={{ fontWeight: 600, color: '#374151' }}>
-                        <HiOutlineClock style={{ verticalAlign: 'text-bottom', fontSize: 18 }} /> Shift:
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <label style={{ fontWeight: 700, color: '#374151', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <HiOutlineClock style={{ fontSize: 18, color: '#4B5563' }} /> Shift:
                       </label>
                       <select
                         value={selectedShiftId}
                         onChange={e => setSelectedShiftId(e.target.value)}
-                        style={{ padding: '8px 12px', border: '1px solid var(--pos-border)', borderRadius: 8, outline: 'none', background: '#F9FAFB', fontWeight: 600, minWidth: 240, maxWidth: 380 }}
+                        style={{
+                          padding: '8px 12px',
+                          border: '1px solid var(--pos-border)',
+                          borderRadius: 8,
+                          outline: 'none',
+                          background: '#FFFFFF',
+                          fontWeight: 600,
+                          minWidth: 260,
+                          maxWidth: 420,
+                          cursor: 'pointer'
+                        }}
                       >
                         {closedShifts.map(s => (
                           <option key={s.id} value={s.id}>{formatShiftLabel(s)}</option>
                         ))}
                       </select>
-                    </>
+                    </div>
                   )}
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <label style={{ fontWeight: 600, color: '#6B7280', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <HiOutlineCalendar style={{ fontSize: 16 }} /> Filter by date:
+                    </label>
+                    <input
+                      type="date"
+                      value={historyDate}
+                      max={getKigaliToday()}
+                      onChange={e => {
+                        setHistoryDate(e.target.value)
+                        void loadClosedShifts(e.target.value)
+                      }}
+                      style={{ padding: '6px 10px', border: '1px solid var(--pos-border)', borderRadius: 8, outline: 'none', background: '#F9FAFB', fontSize: 13, fontWeight: 600 }}
+                    />
+                    {historyDate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryDate('')
+                          void loadClosedShifts('')
+                        }}
+                        style={{
+                          padding: '6px 10px',
+                          border: '1px solid #D1D5DB',
+                          borderRadius: 8,
+                          background: '#FFFFFF',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: '#4B5563',
+                          cursor: 'pointer'
+                        }}
+                        title="Clear date filter to show all recent shifts"
+                      >
+                        All Shifts
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {shift && isHistoryToday && (
+              {shift && (
                 <div style={{ marginBottom: 16, padding: '10px 14px', background: '#EFF6FF', borderRadius: 8, border: '1px solid #BFDBFE', fontSize: 13, color: '#1D3557' }}>
-                  Current shift is still open. Its sales will appear here after you close the shift.
+                  Current shift is active. Sales from the current shift will appear here after it is closed.
+                </div>
+              )}
+
+              {/* Selected Shift Summary Banner */}
+              {selectedShift && (
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: 12,
+                  marginBottom: 20,
+                  padding: 16,
+                  background: '#F8FAFC',
+                  borderRadius: 12,
+                  border: '1px solid #E2E8F0'
+                }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cashier</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#1E293B', marginTop: 2 }}>{selectedShift.opened_by_user?.name || 'Staff'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Shift Period</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#1E293B', marginTop: 2 }}>
+                      {formatShiftTime(selectedShift.opened_at)} → {selectedShift.closed_at ? formatShiftTime(selectedShift.closed_at) : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Starting Cash</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#1E293B', marginTop: 2 }}>
+                      {Number(selectedShift.initial_cash || 0).toLocaleString()} RWF
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Drawer Cash Sales</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#059669', marginTop: 2 }}>
+                      {Number(selectedShift.total_cash_sales || 0).toLocaleString()} RWF
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>MoMo Sales</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#2563EB', marginTop: 2 }}>
+                      {Number(selectedShift.total_momo_sales || 0).toLocaleString()} RWF
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2834,8 +2940,10 @@ export default function CashierDashboard({ initialTab = null }) {
                 <div style={{ textAlign: 'center', padding: 40, color: '#6B7280' }}>Loading history...</div>
               ) : closedShifts.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: 40, color: '#6B7280', background: '#F9FAFB', borderRadius: 12 }}>
-                  No closed shifts found for {new Date(historyDate + 'T12:00:00').toLocaleDateString('en-GB', { timeZone: 'Africa/Kigali' })}.
-                  {isHistoryToday && shift ? ' The current shift is still open.' : ''}
+                  {historyDate 
+                    ? `No closed shifts found for ${new Date(historyDate + 'T12:00:00').toLocaleDateString('en-GB', { timeZone: 'Africa/Kigali' })}. Try clicking 'All Shifts' to view past shifts.`
+                    : 'No closed shifts recorded yet. Closed shifts will appear here.'}
+                  {shift ? ' The current shift is still active.' : ''}
                 </div>
               ) : (
                 <>

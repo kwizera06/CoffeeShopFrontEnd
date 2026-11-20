@@ -987,6 +987,17 @@ function WarehouseRequestsScreen() {
                       {new Date(req.createdAt).toLocaleString()}
                     </p>
                   </div>
+                  {req.status === 'PENDING' && req.warehouseQtyAvailable != null && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#6B7280' }}>Warehouse available</span>
+                      <p style={{ margin: '4px 0 0', fontSize: 13, fontWeight: 600, color: '#374151' }}>
+                        {req.warehouseQtyAvailable} total
+                        {req.warehouseQtyOnRecord != null &&
+                          req.warehouseQtyOnRecord !== req.warehouseQtyAvailable &&
+                          ` (${req.warehouseQtyOnRecord} on this request line)`}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* ── Notes ── */}

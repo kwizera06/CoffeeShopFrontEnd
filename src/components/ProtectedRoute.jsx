@@ -20,27 +20,44 @@ import { getSession } from '../api'
 export default function ProtectedRoute({ children, requiredRoles = ['SHOP_ADMIN', 'MANAGER', 'AUDITOR'] }) {
   const session = getSession()
 
+  console.log('[ProtectedRoute] path=%s | role=%s | hasToken=%s | requiredRoles=%s',
+    window.location.pathname,
+    session?.role,
+    !!session?.token,
+    JSON.stringify(requiredRoles)
+  )
+
   // Not authenticated
   if (!session?.token) {
+    console.warn('[ProtectedRoute] ❌ No token → /login')
     return <Navigate to="/login" replace />
   }
 
   // Role hierarchy: SHOP_ADMIN (OWNER) can access any route that allows MANAGER or CASHIER
-  const canAccess = requiredRoles.includes(session.role) ||
-    (session.role === 'SHOP_ADMIN' && (requiredRoles.includes('MANAGER') || requiredRoles.includes('CASHIER') || requiredRoles.includes('CHEF')))
+  const canAccess =
+    requiredRoles.includes(session.role) ||
+    (session.role === 'SHOP_ADMIN' && (requiredRoles.includes('MANAGER') || requiredRoles.includes('CASHIER') || requiredRoles.includes('CHEF'))) ||
+    session.role === 'PLATFORM_ADMIN'
+
+  console.log('[ProtectedRoute] canAccess=%s for role=%s', canAccess, session.role)
 
   // Not authorized for this route
   if (!canAccess) {
-    // Redirect to their default page based on role
     const roleRoutes = {
       CASHIER: '/app/pos/new-order',
       CHEF: '/app/chef',
       STOREKEEPER: '/app/storekeeper',
       AUDITOR: '/app/auditor',
       WAITER: '/app/pos/new-order',
+      PLATFORM_ADMIN: '/admin',
+      SHOP_ADMIN: '/app/admin/overview',
+      MANAGER: '/app/admin/overview',
     }
-    return <Navigate to={roleRoutes[session.role] || '/login'} replace />
+    const fallback = roleRoutes[session.role] || '/login'
+    console.warn('[ProtectedRoute] ❌ Access denied for role=%s → redirecting to %s', session.role, fallback)
+    return <Navigate to={fallback} replace />
   }
 
+  console.log('[ProtectedRoute] ✅ Access granted for role=%s', session.role)
   return children
 }
