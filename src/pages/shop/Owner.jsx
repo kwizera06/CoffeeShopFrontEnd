@@ -168,6 +168,12 @@ export default function Owner({ initialTab }) {
   const [stockHistory, setStockHistory] = useState(null)
   const [ingredientStockHistory, setIngredientStockHistory] = useState(null)
   const [showStockHistoryModal, setShowStockHistoryModal] = useState(false)
+  // Date filter state for the shared stock-history modal
+  const [stockHistoryFromDate, setStockHistoryFromDate] = useState('')
+  const [stockHistoryToDate, setStockHistoryToDate] = useState('')
+  const [stockHistoryLoading, setStockHistoryLoading] = useState(false)
+  // Keep track of the item currently shown so we can re-fetch on date change
+  const [stockHistoryItem, setStockHistoryItem] = useState(null)
   const [linkedProducts, setLinkedProducts] = useState(null)
   const [managerAdditions, setManagerAdditions] = useState([])
   const [managerAdditionsLoading, setManagerAdditionsLoading] = useState(false)
@@ -197,21 +203,44 @@ export default function Owner({ initialTab }) {
   async function openIngredientHistory(ing) {
     setActionMenu(null)
     setError('')
-    try {
-      const data = await api(`/api/shop/owner/stock-history?itemId=${ing.id}&itemType=INGREDIENT&fromBeginning=true`)
-      setIngredientStockHistory({ ...data, productName: ing.name, unit: ing.unit })
-    } catch (err) {
-      setError(err.message || 'Failed to load stock history')
-    }
+    const item = { id: ing.id, itemType: 'INGREDIENT', productName: ing.name, unit: ing.unit }
+    setStockHistoryItem(item)
+    setStockHistoryFromDate('')
+    setStockHistoryToDate('')
+    await fetchStockHistoryData(item, '', '')
   }
 
   async function openStockItemHistory(item) {
     setError('')
+    const resolved = { id: item.id, itemType: item.itemType, productName: item.name, unit: item.unit }
+    setStockHistoryItem(resolved)
+    setStockHistoryFromDate('')
+    setStockHistoryToDate('')
+    await fetchStockHistoryData(resolved, '', '')
+  }
+
+  // ─── Shared helper: fetch stock history with optional date range ───
+  async function fetchStockHistoryData(item, fromDate, toDate) {
+    setStockHistoryLoading(true)
+    setError('')
     try {
-      const data = await api(`/api/shop/owner/stock-history?itemId=${item.id}&itemType=${item.itemType}&fromBeginning=true`)
-      setStockHistory({ ...data, productName: item.name, unit: item.unit, itemType: item.itemType })
+      const dateParams = fromDate ? `&fromDate=${fromDate}` : ''
+      const toParams   = toDate   ? `&toDate=${toDate}`     : ''
+      const data = await api(
+        `/api/shop/owner/stock-history?itemId=${item.id}&itemType=${item.itemType}&fromBeginning=true${dateParams}${toParams}`
+      )
+      const result = { ...data, productName: item.productName, unit: item.unit, itemType: item.itemType }
+      if (item.itemType === 'INGREDIENT') {
+        setIngredientStockHistory(result)
+        setStockHistory(null)
+      } else {
+        setStockHistory(result)
+        setIngredientStockHistory(null)
+      }
     } catch (err) {
       setError(err.message || 'Failed to load stock history')
+    } finally {
+      setStockHistoryLoading(false)
     }
   }
 
@@ -240,8 +269,11 @@ export default function Owner({ initialTab }) {
           itemType = 'INGREDIENT'
         }
       }
-      const data = await api(`/api/shop/owner/stock-history?itemId=${itemId}&itemType=${itemType}&fromBeginning=true`)
-      setStockHistory({ ...data, productName: m.name, itemType })
+      const resolved = { id: itemId, itemType, productName: m.name, unit: m.unit || '' }
+      setStockHistoryItem(resolved)
+      setStockHistoryFromDate('')
+      setStockHistoryToDate('')
+      await fetchStockHistoryData(resolved, '', '')
     } catch (err) {
       setError(err.message)
     }
@@ -3647,15 +3679,7 @@ export default function Owner({ initialTab }) {
                         <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                           <button 
                             className="btn tiny primary"
-                            onClick={async () => {
-                              try {
-                                const data = await api(`/api/shop/owner/stock-history?itemId=${product.id}&itemType=MENU_ITEM`)
-                                setStockHistory({ ...data, productName: product.name, unit: 'pcs', itemType: 'MENU_ITEM' })
-                                setShowStockHistoryModal(true)
-                              } catch (err) {
-                                setError(err.message)
-                              }
-                            }}
+                            onClick={() => openStockItemHistory({ id: product.id, itemType: 'MENU_ITEM', name: product.name, unit: 'pcs' })}
                             style={{ minWidth: 80 }}
                           >
                             📋 History
@@ -3677,64 +3701,7 @@ export default function Owner({ initialTab }) {
         </>
       ) : null}
 
-      {/* Stock History Modal */}
-      {showStockHistoryModal && stockHistory && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: 'white', borderRadius: 16, padding: 24, maxWidth: '800px', width: '90%', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{stockHistory.productName}</h2>
-                <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6B7280' }}>Stock deduction history</p>
-              </div>
-              <button onClick={() => setShowStockHistoryModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#6B7280' }}>✕</button>
-            </div>
-
-            {stockHistory.movements && stockHistory.movements.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {stockHistory.movements.map((move, idx) => (
-                  <div key={idx} style={{ padding: 12, background: '#F9FAFB', borderRadius: 8, border: '1px solid #E5E7EB' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 8 }}>
-                      <div>
-                        <span style={{ 
-                          fontSize: 11, 
-                          fontWeight: 700, 
-                          textTransform: 'uppercase', 
-                          color: move.movement_type === 'SALE_DEDUCTION' ? '#DC2626' : move.movement_type === 'PRODUCTION_OUTPUT' ? '#059669' : '#3B82F6',
-                          background: move.movement_type === 'SALE_DEDUCTION' ? 'rgba(220,38,38,0.1)' : move.movement_type === 'PRODUCTION_OUTPUT' ? 'rgba(5,150,105,0.1)' : 'rgba(59,130,246,0.1)',
-                          padding: '2px 8px',
-                          borderRadius: 4
-                        }}>
-                          {move.movement_type === 'SALE_DEDUCTION' ? '📉 Deducted (Sale)' : move.movement_type === 'PRODUCTION_OUTPUT' ? '📈 Added (Production)' : move.movement_type}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: 12, color: '#6B7280' }}>{new Date(move.created_at).toLocaleDateString()} {new Date(move.created_at).toLocaleTimeString()}</span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-                      <div>
-                        <span style={{ fontSize: 10, color: '#6B7280', display: 'block', marginBottom: 2 }}>Previous Stock</span>
-                        <span style={{ fontSize: 14, fontWeight: 700 }}>{move.previous_stock} {stockHistory.unit}</span>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: 10, color: '#6B7280', display: 'block', marginBottom: 2 }}>Quantity</span>
-                        <span style={{ fontSize: 14, fontWeight: 700, color: move.quantity < 0 ? '#DC2626' : '#059669' }}>{move.quantity > 0 ? '+' : ''}{move.quantity}</span>
-                      </div>
-                      <div>
-                        <span style={{ fontSize: 10, color: '#6B7280', display: 'block', marginBottom: 2 }}>New Stock</span>
-                        <span style={{ fontSize: 14, fontWeight: 700 }}>{move.new_stock} {stockHistory.unit}</span>
-                      </div>
-                    </div>
-                    {move.notes && <div style={{ marginTop: 8, fontSize: 11, color: '#6B7280', fontStyle: 'italic' }}>Note: {move.notes}</div>}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div style={{ padding: 24, textAlign: 'center', color: '#6B7280' }}>
-                No stock movements recorded yet for this product.
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Old Stock History Modal removed — now handled by the shared portal modal below */}
 
       {tab === 'requested_order' && ownerAccess ? (
         <>
@@ -6596,58 +6563,193 @@ export default function Owner({ initialTab }) {
       )}
 
       {(stockHistory || ingredientStockHistory) && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 999999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }} onClick={() => { setStockHistory(null); setIngredientStockHistory(null) }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 999999, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => { setStockHistory(null); setIngredientStockHistory(null) }}>
+          <style>{`
+            @media (min-width: 600px) {
+              .sh-modal-wrap { align-items: center !important; padding: 24px !important; }
+              .sh-modal { border-radius: 20px !important; max-width: 680px !important; max-height: 90vh !important; }
+              .sh-header { padding: 20px 24px !important; }
+              .sh-title { font-size: 18px !important; }
+              .sh-filter-bar { padding: 12px 24px !important; flex-direction: row !important; }
+              .sh-filter-inputs { flex-direction: row !important; }
+              .sh-summary { grid-template-columns: 1fr 1fr 1fr !important; padding: 16px 24px 0 !important; }
+              .sh-card-val { font-size: 20px !important; }
+              .sh-list { padding: 0 24px 20px !important; }
+              .sh-row { flex-direction: row !important; align-items: center !important; }
+              .sh-row-right { text-align: right !important; align-self: auto !important; }
+              .sh-note { white-space: nowrap !important; }
+            }
+          `}</style>
           {(() => {
             const modal = stockHistory || ingredientStockHistory
             return (
-              <div className="am-animate" style={{ background: '#FFF', borderRadius: 20, width: '100%', maxWidth: 640, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-                <div style={{ padding: '20px 24px', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 18, color: '#111827' }}>Stock History — {modal.productName}</h3>
-                    <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6B7280' }}>All movements from the beginning (oldest first)</p>
-                  </div>
-                  <button type="button" onClick={() => { setStockHistory(null); setIngredientStockHistory(null) }} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#6B7280' }}>×</button>
+              <div className="am-animate sh-modal" style={{ background: '#FFF', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: '100%', maxHeight: '95vh', display: 'flex', flexDirection: 'column', boxShadow: '0 -4px 40px rgba(0,0,0,0.25)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
+
+                {/* ── Drag handle (mobile) ── */}
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px' }}>
+                  <div style={{ width: 40, height: 4, borderRadius: 2, background: '#D1D5DB' }} />
                 </div>
-                <div style={{ padding: 20, overflowY: 'auto' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 20 }}>
-                    <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: 16, textAlign: 'center' }}>
-                      <div style={{ fontSize: 11, color: '#15803D', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Total In</div>
-                      <div style={{ fontSize: 22, fontWeight: 800, color: '#16A34A', marginTop: 4 }}>+{modal.summary?.totalPurchased ?? 0}</div>
-                    </div>
-                    <div style={{ background: '#FEE2E2', border: '1px solid #FECACA', borderRadius: 12, padding: 16, textAlign: 'center' }}>
-                      <div style={{ fontSize: 11, color: '#DC2626', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Total Out</div>
-                      <div style={{ fontSize: 22, fontWeight: 800, color: '#DC2626', marginTop: 4 }}>-{modal.summary?.totalSold ?? 0}</div>
-                    </div>
-                    <div style={{ background: '#EDF2F9', border: '1px solid #B8CCE4', borderRadius: 12, padding: 16, textAlign: 'center' }}>
-                      <div style={{ fontSize: 11, color: '#1D3557', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Net Change</div>
-                      <div style={{ fontSize: 22, fontWeight: 800, color: '#1D3557', marginTop: 4 }}>{(modal.summary?.totalPurchased ?? 0) - (modal.summary?.totalSold ?? 0)}</div>
-                    </div>
+
+                {/* ── Header ── */}
+                <div className="sh-header" style={{ padding: '10px 16px 12px', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <h3 className="sh-title" style={{ margin: 0, fontSize: 16, color: '#111827', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>📦 {modal.productName}</h3>
+                    <p style={{ margin: '3px 0 0', fontSize: 11, color: '#6B7280' }}>
+                      {stockHistoryFromDate || stockHistoryToDate
+                        ? `📅 ${stockHistoryFromDate || '…'} → ${stockHistoryToDate || '…'}`
+                        : `All movements · newest first${modal.history?.length ? ` (${modal.history.length})` : ''}`}
+                    </p>
                   </div>
-                  {!modal.history?.length ? (
-                    <p style={{ textAlign: 'center', color: '#6B7280', padding: '24px 0' }}>No stock movements recorded yet.</p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {modal.history.map((mv, idx) => (
-                        <div key={mv.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 10, background: '#F9FAFB', border: '1px solid #E5E7EB' }}>
-                          <div style={{ width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0,
-                            background: mv.movement_type === 'SALE_DEDUCTION' ? '#FEE2E2' : (mv.movement_type === 'REQUISITION_ADDITION' ? '#EDF2F9' : '#F0FDF4'),
-                            color: mv.movement_type === 'SALE_DEDUCTION' ? '#DC2626' : (mv.movement_type === 'REQUISITION_ADDITION' ? '#1D3557' : '#16A34A'),
-                          }}>
-                            {mv.movement_type === 'SALE_DEDUCTION' ? '−' : '+'}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{mv.notes || mv.movement_type.replace(/_/g, ' ')}</div>
-                            <div style={{ fontSize: 11, color: '#6B7280' }}>{new Date(mv.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-                          </div>
-                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <div style={{ fontSize: 14, fontWeight: 700, color: mv.movement_type === 'SALE_DEDUCTION' ? '#DC2626' : '#16A34A' }}>
-                              {mv.movement_type === 'SALE_DEDUCTION' ? '' : '+'}{mv.quantity} {modal.unit || ''}
-                            </div>
-                            <div style={{ fontSize: 10, color: '#9CA3AF' }}>{mv.previous_stock ?? '-'} → {mv.new_stock ?? '-'}</div>
-                          </div>
-                        </div>
-                      ))}
+                  <button type="button" onClick={() => { setStockHistory(null); setIngredientStockHistory(null) }} style={{ background: 'rgba(0,0,0,0.06)', border: 'none', fontSize: 16, cursor: 'pointer', color: '#374151', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>✕</button>
+                </div>
+
+                {/* ── Summary Cards ── */}
+                <div className="sh-summary" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, padding: '10px 16px 0' }}>
+                  <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 10, padding: '10px 8px', textAlign: 'center' }}>
+                    <div style={{ fontSize: 9, color: '#15803D', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Total In</div>
+                    <div className="sh-card-val" style={{ fontSize: 16, fontWeight: 800, color: '#16A34A', marginTop: 2 }}>+{(modal.summary?.totalPurchased ?? 0).toFixed ? Number(modal.summary?.totalPurchased ?? 0).toFixed(2) : 0}</div>
+                  </div>
+                  <div style={{ background: '#FEE2E2', border: '1px solid #FECACA', borderRadius: 10, padding: '10px 8px', textAlign: 'center' }}>
+                    <div style={{ fontSize: 9, color: '#DC2626', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Total Out</div>
+                    <div className="sh-card-val" style={{ fontSize: 16, fontWeight: 800, color: '#DC2626', marginTop: 2 }}>-{Number(modal.summary?.totalSold ?? 0).toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#EDF2F9', border: '1px solid #B8CCE4', borderRadius: 10, padding: '10px 8px', textAlign: 'center' }}>
+                    <div style={{ fontSize: 9, color: '#1D3557', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Net</div>
+                    <div className="sh-card-val" style={{ fontSize: 16, fontWeight: 800, color: '#1D3557', marginTop: 2 }}>{(Number(modal.summary?.totalPurchased ?? 0) - Number(modal.summary?.totalSold ?? 0)).toFixed(2)}</div>
+                  </div>
+                </div>
+
+                {/* ── Date Filter Bar ── */}
+                <div className="sh-filter-bar" style={{ padding: '10px 16px', borderBottom: '1px solid #F3F4F6', background: '#F9FAFB', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="sh-filter-inputs" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#6B7280', whiteSpace: 'nowrap' }}>📅 From</span>
+                    <input
+                      type="date"
+                      value={stockHistoryFromDate}
+                      onChange={e => setStockHistoryFromDate(e.target.value)}
+                      style={{ border: '1.5px solid #D1D5DB', borderRadius: 8, padding: '5px 8px', fontSize: 13, color: '#111827', background: '#fff', flex: 1, minWidth: 120 }}
+                    />
+                    <span style={{ fontSize: 11, color: '#9CA3AF' }}>to</span>
+                    <input
+                      type="date"
+                      value={stockHistoryToDate}
+                      onChange={e => setStockHistoryToDate(e.target.value)}
+                      style={{ border: '1.5px solid #D1D5DB', borderRadius: 8, padding: '5px 8px', fontSize: 13, color: '#111827', background: '#fff', flex: 1, minWidth: 120 }}
+                    />
+                    <button
+                      type="button"
+                      disabled={stockHistoryLoading}
+                      onClick={() => stockHistoryItem && fetchStockHistoryData(stockHistoryItem, stockHistoryFromDate, stockHistoryToDate)}
+                      style={{ background: 'linear-gradient(135deg,#1D3557,#2563EB)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: stockHistoryLoading ? 0.6 : 1, flexShrink: 0 }}
+                    >
+                      {stockHistoryLoading ? '⏳' : '🔍 Apply'}
+                    </button>
+                    {(stockHistoryFromDate || stockHistoryToDate) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockHistoryFromDate('')
+                          setStockHistoryToDate('')
+                          if (stockHistoryItem) fetchStockHistoryData(stockHistoryItem, '', '')
+                        }}
+                        style={{ background: 'rgba(220,38,38,0.08)', color: '#DC2626', border: '1px solid rgba(220,38,38,0.2)', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                      >
+                        ✕ Clear
+                      </button>
+                    )}
+                  </div>
+                  {/* Quick presets */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      { label: 'Today', days: 0 },
+                      { label: '7 days', days: 7 },
+                      { label: '30 days', days: 30 },
+                      { label: 'This month', days: null, thisMonth: true },
+                    ].map(preset => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          const today = new Date()
+                          const pad = n => String(n).padStart(2, '0')
+                          const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
+                          const toD = fmt(today)
+                          let fromD
+                          if (preset.thisMonth) {
+                            fromD = `${today.getFullYear()}-${pad(today.getMonth()+1)}-01`
+                          } else {
+                            const d = new Date(today); d.setDate(d.getDate() - preset.days)
+                            fromD = fmt(d)
+                          }
+                          setStockHistoryFromDate(fromD)
+                          setStockHistoryToDate(toD)
+                          if (stockHistoryItem) fetchStockHistoryData(stockHistoryItem, fromD, toD)
+                        }}
+                        style={{ background: 'rgba(29,53,87,0.07)', color: '#1D3557', border: '1px solid rgba(29,53,87,0.15)', borderRadius: 6, padding: '5px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* ── Movements List ── */}
+                <div className="sh-list" style={{ padding: '0 16px 24px', overflowY: 'auto', flex: 1, WebkitOverflowScrolling: 'touch' }}>
+                  {stockHistoryLoading ? (
+                    <div style={{ textAlign: 'center', padding: '32px 0', color: '#6B7280', fontSize: 14 }}>⏳ Loading movements…</div>
+                  ) : !modal.history?.length ? (
+                    <div style={{ textAlign: 'center', padding: '32px 0' }}>
+                      <div style={{ fontSize: 32, marginBottom: 8 }}>📭</div>
+                      <p style={{ color: '#6B7280', fontSize: 14 }}>
+                        {stockHistoryFromDate || stockHistoryToDate
+                          ? 'No movements found for the selected date range.'
+                          : 'No stock movements recorded yet.'}
+                      </p>
                     </div>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 11, color: '#9CA3AF', margin: '10px 0 8px', fontWeight: 600 }}>
+                        {modal.history.length} movement{modal.history.length !== 1 ? 's' : ''} · newest first
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {modal.history.map((mv, idx) => {
+                          const isOut = mv.quantity < 0 || mv.movement_type === 'SALE_DEDUCTION' || mv.movement_type === 'PRODUCTION_DEDUCTION'
+                          const isWh  = mv.movement_type === 'WAREHOUSE_TO_FLOOR'
+                          const bgColor   = isOut ? '#FEE2E2' : (isWh ? '#EFF6FF' : '#F0FDF4')
+                          const iconColor = isOut ? '#DC2626' : (isWh ? '#2563EB' : '#16A34A')
+                          const icon      = isOut ? '−' : (isWh ? '⇅' : '+')
+                          const typeLabel = mv.movement_type.replace(/_/g, ' ')
+                          return (
+                            <div className="sh-row" key={mv.id || idx} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', borderRadius: 10, background: '#F9FAFB', border: '1px solid #E5E7EB' }}>
+                              {/* Top row: icon + label + qty */}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <div style={{ width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, flexShrink: 0, fontWeight: 800, background: bgColor, color: iconColor }}>
+                                  {icon}
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div className="sh-note" style={{ fontSize: 13, fontWeight: 600, color: '#111827', overflow: 'hidden', textOverflow: 'ellipsis' }}>{mv.notes || typeLabel}</div>
+                                  <div style={{ fontSize: 10, color: '#9CA3AF', marginTop: 1 }}>
+                                    {new Date(mv.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                </div>
+                                <div className="sh-row-right" style={{ textAlign: 'right', flexShrink: 0, alignSelf: 'flex-start' }}>
+                                  <div style={{ fontSize: 15, fontWeight: 800, color: iconColor }}>
+                                    {mv.quantity > 0 ? '+' : ''}{Number(mv.quantity).toFixed(2)} <span style={{ fontSize: 11, fontWeight: 500 }}>{modal.unit || ''}</span>
+                                  </div>
+                                  <div style={{ fontSize: 10, color: '#9CA3AF', marginTop: 1 }}>{mv.previous_stock ?? '-'} → {mv.new_stock ?? '-'}</div>
+                                </div>
+                              </div>
+                              {/* Type badge */}
+                              <div style={{ paddingLeft: 42 }}>
+                                <span style={{ fontSize: 10, background: isOut ? 'rgba(220,38,38,0.08)' : (isWh ? 'rgba(37,99,235,0.08)' : 'rgba(22,163,74,0.08)'), color: iconColor, borderRadius: 4, padding: '2px 7px', fontWeight: 700 }}>
+                                  {typeLabel}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
